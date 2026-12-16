@@ -3,8 +3,12 @@
 Будує компактний індекс пошуку з YML/XML-фіда Хорошопа.
 
 Використання:
-    python3 build_index.py feed.xml search-index.json
-    python3 build_index.py https://metaboua.com.ua/....xml search-index.json
+    python3 build_index.py ФІД search-index.json [ФІД_СТАТУСІВ]
+
+    ФІД          — YML-фід Хорошопа (Prom): товари, ціни, «є / немає»
+    ФІД_СТАТУСІВ — необов'язково: Google Merchant фід Хорошопа, з нього беремо
+                   різницю між «В наявності» та «Під замовлення» (preorder)
+    Обидва можна задати файлом або посиланням.
 
 Формат результату (JSON):
 {
@@ -13,7 +17,12 @@
   "base": "https://metaboua.com.ua/",          # префікс посилань на товари
   "img":  "https://metaboua.com.ua/content/images/",  # префікс картинок
   "cats": { "1238": ["Болгарки (кутові шліфмашини)", 1224], ... },
-  "items": [ [id, назва, артикул, id_категорії, ціна, стара_ціна|0, в_наявності 1|0, картинка, slug], ... ]
+  "items": [ [id, назва, артикул, id_категорії, ціна, стара_ціна|0, статус, картинка, slug], ... ]
+}
+Статус: 1 — в наявності, 2 — під замовлення, 0 — немає в наявності.
+Фід для Prom розрізняє лише «є» (available="true") і «немає» (available=""), тому «під замовлення»
+там рахується як «в наявності». Якщо у фіді є поле <stock>/<presence> (Hotline, Rozetka) або
+кількість на складі, скрипт визначить усі три статуси.
 }
 """
 import json
@@ -44,11 +53,48 @@ def num(text):
         return 0
 
 
+def status(o) -> int:
+    """1 — в наявності, 2 — під замовлення, 0 — немає."""
+    for tag in ("stock", "presence", "availability", "stock_status"):
+        t = (o.findtext(tag) or "").strip().lower()
+        if not t:
+            continue
+        if "замовл" in t or "заказ" in t or "order" in t or "очіку" in t or "ожида" in t:
+            return 2
+        if "немає" in t or "нет" in t or "out" in t or "відсут" in t or "отсут" in t:
+            return 0
+        if "наявн" in t or "налич" in t or "склад" in t or "in stock" in t or t in ("true", "1", "yes"):
+            return 1
+    for tag in ("quantity_in_stock", "stock_quantity", "quantity"):
+        q = o.findtext(tag)
+        if q is not None and q.strip():
+            try:
+                if float(q.replace(",", ".")) > 0:
+                    return 1
+            except ValueError:
+                pass
+            return 2 if o.get("available") == "true" else 0
+    a = (o.get("available") or "").strip().lower()
+    return 1 if a == "true" else 0
+
+
+def google_statuses(raw: bytes) -> dict:
+    """посилання на товар -> 'in stock' | 'preorder' | 'backorder' | 'out of stock'"""
+    ns = "{http://base.google.com/ns/1.0}"
+    res = {}
+    for it in ET.fromstring(raw).iter("item"):
+        link = (it.findtext(ns + "link") or "").strip()
+        av = (it.findtext(ns + "availability") or "").strip().lower().replace("_", " ")
+        if link and av:
+            res[link] = av
+    return res
+
+
 def strip(prefix: str, s: str) -> str:
     return s[len(prefix):] if s.startswith(prefix) else s
 
 
-def build(raw: bytes) -> dict:
+def build(raw: bytes, gstat: dict = None) -> dict:
     root = ET.fromstring(raw)
     shop = root.find("shop")
     cats = {}
@@ -62,7 +108,11 @@ def build(raw: bytes) -> dict:
         if not name:
             continue
         pic = o.findtext("picture") or ""
-        url = o.findtext("url") or ""
+        url = (o.findtext("url") or "").strip()
+        st = status(o)
+        # Prom-фід свіжіший і вирішує «є / немає»; Google-фід уточнює «під замовлення»
+        if st == 1 and gstat and gstat.get(url) in ("preorder", "backorder"):
+            st = 2
         items.append([
             int(o.get("id")) if (o.get("id") or "").isdigit() else o.get("id"),
             name,
@@ -70,7 +120,7 @@ def build(raw: bytes) -> dict:
             int(o.findtext("categoryId") or 0),
             num(o.findtext("price")),
             num(o.findtext("oldprice")),
-            1 if o.get("available") == "true" else 0,
+            st,
             strip(IMG, pic),
             strip(BASE, url),
         ])
@@ -86,14 +136,33 @@ def build(raw: bytes) -> dict:
 
 
 def main():
-    if len(sys.argv) != 3:
+    if len(sys.argv) not in (3, 4):
         print(__doc__)
         sys.exit(1)
-    data = build(load(sys.argv[1]))
+    gstat = None
+    if len(sys.argv) == 4 and sys.argv[3].strip():
+        try:
+            gstat = google_statuses(load(sys.argv[3].strip()))
+            print(f"Статуси з Google-фіда: {len(gstat)} товарів")
+        except Exception as e:  # фід статусів не критичний — працюємо без нього
+            print(f"УВАГА: не вдалося прочитати фід статусів ({e}), «під замовлення» не розрізняємо")
+    data = build(load(sys.argv[1]), gstat)
+
+    # Якщо товари не змінились — файл не чіпаємо (щоб не робити зайвих комітів)
+    try:
+        with open(sys.argv[2], encoding="utf-8") as f:
+            old = json.load(f)
+        if old.get("items") == data["items"] and old.get("cats") == data["cats"]:
+            print("Без змін — індекс не оновлюю")
+            return
+    except (OSError, ValueError):
+        pass
+
     with open(sys.argv[2], "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-    avail = sum(1 for i in data["items"] if i[6])
-    print(f"OK: {len(data['items'])} товарів ({avail} в наявності), {len(data['cats'])} категорій -> {sys.argv[2]}")
+    st = {k: sum(1 for i in data["items"] if i[6] == k) for k in (1, 2, 0)}
+    print(f"OK: {len(data['items'])} товарів (в наявності {st[1]}, під замовлення {st[2]}, немає {st[0]}), "
+          f"{len(data['cats'])} категорій -> {sys.argv[2]}")
 
 
 if __name__ == "__main__":
