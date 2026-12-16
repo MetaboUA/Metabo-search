@@ -2,7 +2,7 @@ name: Оновлення індексу пошуку
 
 on:
   schedule:
-    - cron: '17 */3 * * *'   # кожні 3 години
+    - cron: '17 * * * *'     # щогодини (о :17)
   workflow_dispatch:          # кнопка «Run workflow» для ручного запуску
 
 permissions:
@@ -19,9 +19,10 @@ jobs:
       - name: Зібрати індекс з фіда Хорошопа
         env:
           FEED_URL: ${{ secrets.FEED_URL }}
+          STATUS_FEED_URL: ${{ secrets.STATUS_FEED_URL }}
         run: |
           mkdir -p docs
-          python3 build_index.py "$FEED_URL" docs/search-index.json
+          python3 build_index.py "$FEED_URL" docs/search-index.json "$STATUS_FEED_URL"
       - name: Зберегти, якщо щось змінилось
         run: |
           cp metabo-search.js docs/metabo-search.js
