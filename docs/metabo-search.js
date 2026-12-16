@@ -1,5 +1,5 @@
 /*!
- * MetaboUA Smart Search v1.2
+ * MetaboUA Smart Search v1.3
  * Розумний пошук для сайту на Хорошопі: працює в браузері, без платних сервісів.
  * Вміє: помилки в словах, неправильна розкладка (ьуефищ → metabo), латиниця/кирилиця
  * в моделях (кгс 305 → KGS 305), моделі з пробілами/дефісами чи без (w9125 = W 9-125),
@@ -453,6 +453,13 @@
       partial = exact === 0;
     }
 
+    // запит-модель («w 9-100», «bs 18»): лишаємо тільки товари, близькі за балом до точних збігів моделі
+    if (bonus && bonus.size && /[a-z]/.test(cq)) {
+      var topB = 0;
+      for (i = 0; i < list.length; i++) if (bonus.has(list[i].i) && list[i].s > topB) topB = list[i].s;
+      if (topB > 0) list = list.filter(function (r) { return r.s >= topB * 0.45; });
+    }
+
     if (opts.onlyAvailable) list = list.filter(function (r) { return self.avail[r.i]; });
     list.sort(function (a, b) { return (b.h - a.h) || (b.s - a.s); });
 
@@ -483,6 +490,48 @@
   /* ===================================================================
    * 5. ВІДЖЕТ ДЛЯ САЙТУ
    * =================================================================== */
+  // Тексти інтерфейсу: українська і російська версії сайту (/ru/)
+  var I18N = {
+    uk: {
+      st: { 1: 'В наявності', 2: 'Під замовлення', 0: 'Немає в наявності' }, buy: 'Купити', art: 'Арт.',
+      none: function (q) { return 'Нічого не знайдено за запитом «' + q + '». Спробуйте інше слово або артикул.'; },
+      similar: 'Точних збігів немає — схожі товари:', showAll: 'Показати всі результати',
+      sorts: ['за релевантністю', 'спочатку дешевше', 'спочатку дорожчі', 'за назвою'],
+      region: 'Результати пошуку', title: 'Пошук: ', back: '← Повернутися', home: 'Головна', homeUrl: '/',
+      h1: 'Результати пошуку', sorry: function (q) { return 'На жаль, за запитом «' + q + '» нічого не знайдено.'; },
+      tip: 'Перевірте написання, спробуйте коротший запит або артикул товару.',
+      call: function (ph) { return 'Або зателефонуйте нам: <b>' + ph + '</b> — підберемо інструмент.'; },
+      similarSub: 'Точних збігів немає — показуємо схожі товари. ', found: 'Знайдено',
+      filter: 'Фільтр', price: 'Ціна', from: 'Від', to: 'До', ok: 'ОК', avail: 'Наявність', sort: 'Сортування:', view: 'Відображення',
+      grid: 'Відображати у вигляді сітки', list: 'Відображати у вигляді списку', clear: 'Очистити',
+      chipPrice: 'Ціна: ', chipFrom: 'від ', chipTo: ' до ', noFilter: 'За обраними фільтрами товарів немає.', reset: 'Скинути фільтри',
+      thSku: 'Артикул', thName: 'Назва', thSt: 'Статус наявності', thPrice: 'Ціна', pages: 'Сторінки', prev: 'Назад', next: 'Вперед',
+      plural: ['товар', 'товари', 'товарів'], locale: 'uk'
+    },
+    ru: {
+      st: { 1: 'В наличии', 2: 'Под заказ', 0: 'Нет в наличии' }, buy: 'Купить', art: 'Арт.',
+      none: function (q) { return 'По запросу «' + q + '» ничего не найдено. Попробуйте другое слово или артикул.'; },
+      similar: 'Точных совпадений нет — похожие товары:', showAll: 'Показать все результаты',
+      sorts: ['по релевантности', 'сначала дешевле', 'сначала дороже', 'по названию'],
+      region: 'Результаты поиска', title: 'Поиск: ', back: '← Вернуться', home: 'Главная', homeUrl: '/ru/',
+      h1: 'Результаты поиска', sorry: function (q) { return 'К сожалению, по запросу «' + q + '» ничего не найдено.'; },
+      tip: 'Проверьте написание, попробуйте более короткий запрос или артикул товара.',
+      call: function (ph) { return 'Или позвоните нам: <b>' + ph + '</b> — подберём инструмент.'; },
+      similarSub: 'Точных совпадений нет — показываем похожие товары. ', found: 'Найдено',
+      filter: 'Фильтр', price: 'Цена', from: 'От', to: 'До', ok: 'ОК', avail: 'Наличие', sort: 'Сортировка:', view: 'Вид',
+      grid: 'Показывать плиткой', list: 'Показывать списком', clear: 'Очистить',
+      chipPrice: 'Цена: ', chipFrom: 'от ', chipTo: ' до ', noFilter: 'По выбранным фильтрам товаров нет.', reset: 'Сбросить фильтры',
+      thSku: 'Артикул', thName: 'Название', thSt: 'Наличие', thPrice: 'Цена', pages: 'Страницы', prev: 'Назад', next: 'Вперёд',
+      plural: ['товар', 'товара', 'товаров'], locale: 'ru'
+    }
+  };
+  function pageLang() {
+    var p = (typeof location !== 'undefined' && location.pathname) || '';
+    if (/^\/ru(\/|$)/.test(p)) return 'ru';
+    var l = (typeof document !== 'undefined' && document.documentElement.lang) || '';
+    return /^ru/i.test(l) ? 'ru' : 'uk';
+  }
+
   var DEFAULTS = {
     indexUrl: '',
     inputSelector: 'input[name="q"], input[name="search"], input[type="search"], form[action*="search"] input[type="text"], input.search__input, input.search-input, input[placeholder*="пошук"], input[placeholder*="поиск"]',
@@ -491,8 +540,9 @@
     minChars: 2,
     pageSize: 20,                       // товарів на сторінку, як у каталозі
     currency: 'грн',
-    statusText: { 1: 'В наявності', 2: 'Під замовлення', 0: 'Немає в наявності' },
-    buyText: 'Купити',
+    lang: '',                           // '' — визначити з адреси сторінки (/ru/ → російська)
+    statusText: null,                   // свої назви статусів; null — стандартні для мови
+    buyText: '',
     phone: '(067) 341-90-45',           // показується, якщо нічого не знайдено
     enterOpensResults: true,
     synonyms: [],
@@ -630,7 +680,10 @@
 
   function Widget(cfg) {
     this.cfg = Object.assign({}, DEFAULTS, cfg || {});
-    this.cfg.statusText = Object.assign({}, DEFAULTS.statusText, (cfg && cfg.statusText) || {});
+    this.lang = I18N[this.cfg.lang] ? this.cfg.lang : pageLang();
+    this.T = I18N[this.lang];
+    this.cfg.statusText = Object.assign({}, this.T.st, (cfg && cfg.statusText) || {});
+    if (!this.cfg.buyText) this.cfg.buyText = this.T.buy;
     this.engine = null;
     this.loading = null;
     this.input = null;
@@ -638,6 +691,16 @@
     this.last = null;
     this.timer = 0;
   }
+
+  // товар у мовній версії сторінки: на /ru/ — посилання на /ru/…
+  Widget.prototype.item = function (i) {
+    var it = this.engine.item(i);
+    if (this.lang === 'ru') {
+      var b = this.engine.data.base || '';
+      if (b && it.url.indexOf(b) === 0 && it.url.slice(b.length, b.length + 3) !== 'ru/') it.url = b + 'ru/' + it.url.slice(b.length);
+    }
+    return it;
+  };
 
   Widget.prototype.load = function () {
     var self = this;
@@ -752,12 +815,12 @@
     this.active = -1;
     var html = '';
     if (!res.total) {
-      html = '<div class="ms-note">Нічого не знайдено за запитом «' + esc(q.trim()) + '». Спробуйте інше слово або артикул.</div>';
+      html = '<div class="ms-note">' + this.T.none(esc(q.trim())) + '</div>';
     } else {
-      if (res.partial) html += '<div class="ms-note">Точних збігів немає — схожі товари:</div>';
+      if (res.partial) html += '<div class="ms-note">' + this.T.similar + '</div>';
       var top = res.items.slice(0, this.cfg.maxSuggest);
-      for (var i = 0; i < top.length; i++) html += this.rowHtml(this.engine.item(top[i].i));
-      html += '<button type="button" class="ms-all">Показати всі результати (' + res.total + ')</button>';
+      for (var i = 0; i < top.length; i++) html += this.rowHtml(this.item(top[i].i));
+      html += '<button type="button" class="ms-all">' + this.T.showAll + ' (' + res.total + ')</button>';
     }
     this.dd.innerHTML = html;
     var all = this.dd.querySelector('.ms-all');
@@ -771,7 +834,7 @@
     return '<a class="ms-row ms-st' + it.status + '" role="option" href="' + esc(it.url) + '">' +
       (it.image ? '<img class="ms-img" loading="lazy" alt="" onerror="this.style.visibility=\'hidden\'" src="' + esc(it.image) + '">' : '<span class="ms-img"></span>') +
       '<span class="ms-mid"><span class="ms-name">' + esc(it.name) + '</span>' +
-      '<span class="ms-meta">Арт. ' + esc(it.code) + ' · <span class="ms-av ms-st' + it.status + '">' + esc(c.statusText[it.status]) + '</span></span></span>' +
+      '<span class="ms-meta">' + this.T.art + ' ' + esc(it.code) + ' · <span class="ms-av ms-st' + it.status + '">' + esc(c.statusText[it.status]) + '</span></span></span>' +
       '<span class="ms-price' + (it.oldPrice > it.price ? ' sale' : '') + '">' + (it.oldPrice > it.price ? '<span class="ms-old">' + money(it.oldPrice, c.currency) + '</span>' : '') + money(it.price, c.currency) + '</span></a>';
   };
 
@@ -779,7 +842,7 @@
   var ICON_LIST = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="0" y="1" width="16" height="1.6"/><rect x="0" y="4.5" width="16" height="1.6"/><rect x="0" y="8" width="16" height="1.6"/><rect x="0" y="11.5" width="16" height="1.6"/><rect x="0" y="15" width="16" height="1"/></svg>';
   var CHEV_R = '<svg viewBox="0 0 7 11" aria-hidden="true"><path d="M1 1l4.5 4.5L1 10"/></svg>';
   var CHEV_L = '<svg viewBox="0 0 7 11" aria-hidden="true"><path d="M6 1L1.5 5.5 6 10"/></svg>';
-  var SORTS = [['rel', 'за релевантністю'], ['asc', 'спочатку дешевше'], ['desc', 'спочатку дорожчі'], ['name', 'за назвою']];
+  var SORT_KEYS = ['rel', 'asc', 'desc', 'name'];
 
   function priceHtml(it, c) {
     if (it.oldPrice > it.price) return '<div class="ms-pr sale">' + money(it.price, c.currency) + '<s>' + money(it.oldPrice, c.currency) + '</s></div>';
@@ -845,7 +908,29 @@
     this.hide();
     if (this.input) this.input.blur();
     var h = hashOf({ q: q, page: 1, cat: 0, st: [], pmin: null, pmax: null, sort: 'rel' });
+    var inp = this.input;
     if (location.hash === h) this.onHash(); else location.hash = h;
+    var self = this;
+    setTimeout(function () { self.closeSiteSearch(inp); }, 60);
+  };
+
+  // Мобільна версія Хорошопа відкриває пошук у шторці на весь екран, і після Enter вона лишалась поверх результатів.
+  // Закриваємо її рідною кнопкою «×» (з порожнім полем вона закриває шторку).
+  function shown(el) { return !!(el && el.getClientRects && el.getClientRects().length); }
+  Widget.prototype.closeSiteSearch = function (inp) {
+    if (!inp || !shown(inp) || root.innerWidth > 1024) return;
+    var box = inp.parentNode, btn = null;
+    for (var k = 0; k < 4 && box && box.querySelector && !btn; k++, box = box.parentNode) {
+      btn = box.querySelector('[aria-label*="Очист"],[title*="Очист"],[aria-label*="Закри"],[aria-label*="Закры"],[class*="clear"],[class*="close"]');
+    }
+    if (!btn || !shown(btn)) return;
+    inp.value = '';
+    btn.click();
+    setTimeout(function () {
+      if (shown(btn) && shown(inp)) { inp.value = ''; btn.click(); }
+      var st = readHash();
+      if (st) inp.value = st.q;   // щоб при наступному відкритті пошуку було видно запит
+    }, 60);
   };
 
   Widget.prototype.onHash = function () {
@@ -866,7 +951,7 @@
     if (!this.res) {
       this.res = doc.createElement('section');
       this.res.className = 'ms-res';
-      this.res.setAttribute('aria-label', 'Результати пошуку');
+      this.res.setAttribute('aria-label', this.T.region);
       this.res.addEventListener('click', function (e) { self.onResClick(e); });
       this.res.addEventListener('change', function (e) { self.onResChange(e); });
       this.res.addEventListener('input', function (e) { self.onResInput(e); });
@@ -906,7 +991,7 @@
     this.openF = null;
     if (!this.view) { try { this.view = localStorage.getItem('msView'); } catch (e) {} }
     if (this.view !== 'list') this.view = 'grid';
-    doc.title = 'Пошук: ' + s.q;
+    doc.title = this.T.title + s.q;
     doc.querySelectorAll(this.cfg.inputSelector).forEach(function (inp) { if (!inp.closest('.ms-res')) inp.value = s.q; });
     this.renderResults();
     if (!mounted || prevQ !== s.q) {
@@ -1035,7 +1120,7 @@
       if (!inPrice(i) || !inSt(i)) return;
       var k = D[i][3]; catCount[k] = (catCount[k] || 0) + 1;
       if (catRank[k] === undefined) catRank[k] = rank++;
-      if (!catImg[k] && D[i][7]) catImg[k] = i;
+      if (catImg[k] === undefined && D[i][7]) catImg[k] = i;
     });
     var priceBase = all.filter(function (i) { return inSt(i) && inCat(i); }).map(function (i) { return D[i][4]; });
     var lo = priceBase.length ? Math.floor(Math.min.apply(null, priceBase)) : 0;
@@ -1043,35 +1128,39 @@
 
     if (s.sort === 'asc') list.sort(function (a, b) { return D[a][4] - D[b][4]; });
     else if (s.sort === 'desc') list.sort(function (a, b) { return D[b][4] - D[a][4]; });
-    else if (s.sort === 'name') list.sort(function (a, b) { return String(D[a][1]).localeCompare(String(D[b][1]), 'uk'); });
+    else if (s.sort === 'name') list.sort(function (a, b) { return String(D[a][1]).localeCompare(String(D[b][1]), self.T.locale); });
 
     var per = c.pageSize, pages = Math.max(1, Math.ceil(list.length / per));
     if (s.page > pages) s.page = pages;
     var shown = list.slice((s.page - 1) * per, s.page * per);
     var hasFilters = s.cat || s.st.length || s.pmin !== null || s.pmax !== null;
 
-    var h = '';
-    if (this.res.classList.contains('ms-fixed')) h += '<a href="#" class="ms-back">← Повернутися</a>';
-    h += '<nav class="ms-bc" aria-label="breadcrumbs"><a href="/">Головна</a>' + CHEV_R + '<span>Результати пошуку</span></nav>';
-    h += '<h1 class="ms-h1">Результати пошуку «' + esc(s.q) + '»</h1>';
+    var T = this.T, h = '';
+    if (this.res.classList.contains('ms-fixed')) h += '<a href="#" class="ms-back">' + T.back + '</a>';
+    h += '<nav class="ms-bc" aria-label="breadcrumbs"><a href="' + T.homeUrl + '">' + T.home + '</a>' + CHEV_R + '<span>' + T.h1 + '</span></nav>';
+    h += '<h1 class="ms-h1">' + T.h1 + ' «' + esc(s.q) + '»</h1>';
 
     if (!all.length) {
-      h += '<div class="ms-empty"><p>На жаль, за запитом «' + esc(s.q) + '» нічого не знайдено.</p>' +
-        '<p>Перевірте написання, спробуйте коротший запит або артикул товару.</p>' +
-        (c.phone ? '<p>Або зателефонуйте нам: <b>' + esc(c.phone) + '</b> — підберемо інструмент.</p>' : '') + '</div>';
+      h += '<div class="ms-empty"><p>' + T.sorry(esc(s.q)) + '</p>' +
+        '<p>' + T.tip + '</p>' +
+        (c.phone ? '<p>' + T.call(esc(c.phone)) + '</p>' : '') + '</div>';
       this.res.innerHTML = h;
       return;
     }
 
-    h += '<p class="ms-sub">' + (res.partial ? 'Точних збігів немає — показуємо схожі товари. ' : '') +
-      'Знайдено ' + list.length + ' ' + plural(list.length) + '</p>';
+    h += '<p class="ms-sub">' + (res.partial ? T.similarSub : '') +
+      T.found + ' ' + list.length + ' ' + plural(list.length, T.plural) + '</p>';
 
     // плитки категорій (як підкатегорії в каталозі)
-    var cats = Object.keys(catCount).map(function (k) { return { id: +k, n: catCount[k] }; }).sort(function (a, b) { return catRank[a.id] - catRank[b.id]; });   // найрелевантніші категорії першими
+    var cats = Object.keys(catCount).map(function (k) { return { id: +k, n: catCount[k] }; }).sort(function (a, b) {
+      // найрелевантніші категорії першими; дрібні (1–2 товари) — у кінець, якщо категорій багато
+      var many = Object.keys(catCount).length > 3, sa = many && a.n < 3, sb = many && b.n < 3;
+      return (sa - sb) || (catRank[a.id] - catRank[b.id]);
+    });
     if (cats.length > 1 || s.cat) {
       if (s.cat && !catCount[s.cat]) cats.unshift({ id: s.cat, n: 0 });
       h += '<div class="ms-tiles">' + cats.slice(0, 12).map(function (k) {
-        var im = catImg[k.id] !== undefined ? eng.item(catImg[k.id]).image : '';
+        var im = catImg[k.id] !== undefined ? self.item(catImg[k.id]).image : '';
         return '<button type="button" class="ms-tile' + (s.cat === k.id ? ' on' : '') + '" data-cat="' + k.id + '">' +
           (im ? '<img loading="lazy" alt="" onerror="this.style.visibility=\'hidden\'" src="' + esc(im) + '">' : '') +
           '<span>' + esc((eng.cats[k.id] || ['?'])[0]) + '</span><small>' + k.n + '</small></button>';
@@ -1081,18 +1170,18 @@
     // панель: фільтр ціни, наявність, сортування, відображення
     var vmin = s.pmin !== null ? Math.max(lo, Math.min(hi, s.pmin)) : lo;
     var vmax = s.pmax !== null ? Math.max(lo, Math.min(hi, s.pmax)) : hi;
-    var sortName = (SORTS.filter(function (o) { return o[0] === s.sort; })[0] || SORTS[0])[1];
+    var sortName = T.sorts[Math.max(0, SORT_KEYS.indexOf(s.sort))];
     h += '<div class="ms-bar">' +
-      '<span class="ms-lbl ms-hm">Фільтр</span>' +
-      '<div class="ms-f' + (s.pmin !== null || s.pmax !== null ? ' on' : '') + '" data-f="price"><button type="button" class="ms-fb" aria-haspopup="true">Ціна, ' + esc(c.currency) + '</button>' +
+      '<span class="ms-lbl ms-hm">' + T.filter + '</span>' +
+      '<div class="ms-f' + (s.pmin !== null || s.pmax !== null ? ' on' : '') + '" data-f="price"><button type="button" class="ms-fb" aria-haspopup="true">' + T.price + ', ' + esc(c.currency) + '</button>' +
         '<div class="ms-pop" data-lo="' + lo + '" data-hi="' + hi + '">' +
-          '<div class="ms-pf"><input type="number" inputmode="numeric" name="ms-pmin" aria-label="Від" value="' + vmin + '" min="' + lo + '" max="' + hi + '"><i>—</i>' +
-          '<input type="number" inputmode="numeric" name="ms-pmax" aria-label="До" value="' + vmax + '" min="' + lo + '" max="' + hi + '"><button type="button" class="ms-ok">ОК</button></div>' +
+          '<div class="ms-pf"><input type="number" inputmode="numeric" name="ms-pmin" aria-label="' + T.from + '" value="' + vmin + '" min="' + lo + '" max="' + hi + '"><i>—</i>' +
+          '<input type="number" inputmode="numeric" name="ms-pmax" aria-label="' + T.to + '" value="' + vmax + '" min="' + lo + '" max="' + hi + '"><button type="button" class="ms-ok">' + T.ok + '</button></div>' +
           '<div class="ms-rg"><div class="t"></div><div class="f"></div>' +
-          '<input type="range" name="ms-rmin" aria-label="Від" min="' + lo + '" max="' + hi + '" step="1" value="' + vmin + '">' +
-          '<input type="range" name="ms-rmax" aria-label="До" min="' + lo + '" max="' + hi + '" step="1" value="' + vmax + '"></div>' +
+          '<input type="range" name="ms-rmin" aria-label="' + T.from + '" min="' + lo + '" max="' + hi + '" step="1" value="' + vmin + '">' +
+          '<input type="range" name="ms-rmax" aria-label="' + T.to + '" min="' + lo + '" max="' + hi + '" step="1" value="' + vmax + '"></div>' +
         '</div></div>' +
-      '<div class="ms-f' + (s.st.length ? ' on' : '') + '" data-f="st"><button type="button" class="ms-fb" aria-haspopup="true">Наявність</button><div class="ms-pop">' +
+      '<div class="ms-f' + (s.st.length ? ' on' : '') + '" data-f="st"><button type="button" class="ms-fb" aria-haspopup="true">' + T.avail + '</button><div class="ms-pop">' +
         [1, 2, 0].map(function (k) {
           var on = s.st.indexOf(k) >= 0;
           if (!stCount[k] && !on) return '';
@@ -1100,20 +1189,20 @@
         }).join('') +
       '</div></div>' +
       '<div class="ms-right">' +
-        '<span class="ms-lbl">Сортування:</span>' +
+        '<span class="ms-lbl">' + T.sort + '</span>' +
         '<div class="ms-f" data-f="sort"><button type="button" class="ms-fb" aria-haspopup="true">' + sortName + '</button><div class="ms-pop r">' +
-          SORTS.map(function (o) { return '<button type="button" class="ms-opt' + (o[0] === s.sort ? ' on' : '') + '" data-sort="' + o[0] + '">' + o[1] + '</button>'; }).join('') +
+          SORT_KEYS.map(function (k, j) { return '<button type="button" class="ms-opt' + (k === s.sort ? ' on' : '') + '" data-sort="' + k + '">' + T.sorts[j] + '</button>'; }).join('') +
         '</div></div>' +
-        '<span class="ms-lbl ms-hm">Відображення:</span>' +
-        '<div class="ms-f" data-f="view"><button type="button" class="ms-fb ms-vb" aria-haspopup="true" aria-label="Відображення">' + (this.view === 'list' ? ICON_LIST : ICON_GRID) + '</button><div class="ms-pop r ms-vp">' +
-          '<button type="button" class="ms-vo' + (this.view === 'grid' ? ' on' : '') + '" data-view="grid" title="Відображати у вигляді сітки" aria-label="Відображати у вигляді сітки">' + ICON_GRID + '</button>' +
-          '<button type="button" class="ms-vo' + (this.view === 'list' ? ' on' : '') + '" data-view="list" title="Відображати у вигляді списку" aria-label="Відображати у вигляді списку">' + ICON_LIST + '</button>' +
+        '<span class="ms-lbl ms-hm">' + T.view + ':</span>' +
+        '<div class="ms-f" data-f="view"><button type="button" class="ms-fb ms-vb" aria-haspopup="true" aria-label="' + T.view + '">' + (this.view === 'list' ? ICON_LIST : ICON_GRID) + '</button><div class="ms-pop r ms-vp">' +
+          '<button type="button" class="ms-vo' + (this.view === 'grid' ? ' on' : '') + '" data-view="grid" title="' + T.grid + '" aria-label="' + T.grid + '">' + ICON_GRID + '</button>' +
+          '<button type="button" class="ms-vo' + (this.view === 'list' ? ' on' : '') + '" data-view="list" title="' + T.list + '" aria-label="' + T.list + '">' + ICON_LIST + '</button>' +
         '</div></div>' +
       '</div>';
     if (hasFilters) {
-      h += '<div class="ms-chips"><button type="button" class="ms-chip" data-clear="all">Очистити</button>' +
+      h += '<div class="ms-chips"><button type="button" class="ms-chip" data-clear="all">' + T.clear + '</button>' +
         (s.pmin !== null || s.pmax !== null ? '<button type="button" class="ms-chip" data-clear="price">' +
-          'Ціна: ' + (s.pmin !== null ? 'від ' + num(s.pmin) : '') + (s.pmax !== null ? ' до ' + num(s.pmax) : '') + ' ' + esc(c.currency) + '</button>' : '') +
+          T.chipPrice + (s.pmin !== null ? T.chipFrom + num(s.pmin) : '') + (s.pmax !== null ? T.chipTo + num(s.pmax) : '') + ' ' + esc(c.currency) + '</button>' : '') +
         s.st.map(function (k) { return '<button type="button" class="ms-chip" data-clear="st' + k + '">' + esc(c.statusText[k]) + '</button>'; }).join('') +
         (s.cat ? '<button type="button" class="ms-chip" data-clear="cat">' + esc((eng.cats[s.cat] || [''])[0]) + '</button>' : '') +
         '</div>';
@@ -1122,12 +1211,12 @@
 
     // товари
     if (!list.length) {
-      h += '<div class="ms-empty"><p>За обраними фільтрами товарів немає.</p><button type="button" data-clear="all">Скинути фільтри</button></div>';
+      h += '<div class="ms-empty"><p>' + T.noFilter + '</p><button type="button" data-clear="all">' + T.reset + '</button></div>';
     } else if (this.view === 'list') {
-      h += '<table class="ms-tbl"><thead><tr><th class="sku">Артикул</th><th class="ph"></th><th>Назва</th><th class="st">Статус наявності</th><th class="pr">Ціна</th><th class="bt"></th></tr></thead><tbody>' +
-        shown.map(function (i) { return self.rowHtmlList(eng.item(i)); }).join('') + '</tbody></table>';
+      h += '<table class="ms-tbl"><thead><tr><th class="sku">' + T.thSku + '</th><th class="ph"></th><th>' + T.thName + '</th><th class="st">' + T.thSt + '</th><th class="pr">' + T.thPrice + '</th><th class="bt"></th></tr></thead><tbody>' +
+        shown.map(function (i) { return self.rowHtmlList(self.item(i)); }).join('') + '</tbody></table>';
     } else {
-      h += '<ul class="ms-grid">' + shown.map(function (i) { return self.cardHtml(eng.item(i)); }).join('') + '</ul>';
+      h += '<ul class="ms-grid">' + shown.map(function (i) { return self.cardHtml(self.item(i)); }).join('') + '</ul>';
     }
 
     // нумерація сторінок
@@ -1136,12 +1225,12 @@
       if (from > 1) { nums.push(1); if (from > 2) nums.push('…'); }
       for (var n = from; n <= to; n++) nums.push(n);
       if (to < pages) { if (to < pages - 1) nums.push('…'); nums.push(pages); }
-      h += '<div class="ms-pg"><nav aria-label="Сторінки">' +
-        '<button type="button" class="nx" data-page="' + (p - 1) + '"' + (p === 1 ? ' disabled' : '') + '>' + CHEV_L + 'Назад</button>' +
+      h += '<div class="ms-pg"><nav aria-label="' + T.pages + '">' +
+        '<button type="button" class="nx" data-page="' + (p - 1) + '"' + (p === 1 ? ' disabled' : '') + '>' + CHEV_L + T.prev + '</button>' +
         nums.map(function (x) {
           return x === '…' ? '<span class="dt">…</span>' : '<button type="button" data-page="' + x + '"' + (x === p ? ' class="on" aria-current="page"' : '') + '>' + x + '</button>';
         }).join('') +
-        '<button type="button" class="nx" data-page="' + (p + 1) + '"' + (p === pages ? ' disabled' : '') + '>Вперед' + CHEV_R + '</button>' +
+        '<button type="button" class="nx" data-page="' + (p + 1) + '"' + (p === pages ? ' disabled' : '') + '>' + T.next + CHEV_R + '</button>' +
         '</nav></div>';
     }
 
@@ -1151,11 +1240,11 @@
     this.syncOpen();
   };
 
-  function plural(n) {
+  function plural(n, f) {
     var a = n % 10, b = n % 100;
-    if (a === 1 && b !== 11) return 'товар';
-    if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return 'товари';
-    return 'товарів';
+    if (a === 1 && b !== 11) return f[0];
+    if (a >= 2 && a <= 4 && (b < 12 || b > 14)) return f[1];
+    return f[2];
   }
 
   // Автозапуск у браузері
