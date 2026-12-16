@@ -1,5 +1,5 @@
 /*!
- * MetaboUA Smart Search v1.3
+ * MetaboUA Smart Search v1.3.1
  * Розумний пошук для сайту на Хорошопі: працює в браузері, без платних сервісів.
  * Вміє: помилки в словах, неправильна розкладка (ьуефищ → metabo), латиниця/кирилиця
  * в моделях (кгс 305 → KGS 305), моделі з пробілами/дефісами чи без (w9125 = W 9-125),
@@ -753,7 +753,7 @@
     });
 
     root.addEventListener('keydown', function (e) {
-      if (!isOurs(e.target) || !self.engine) return;
+      if (self.passKeys || !isOurs(e.target) || !self.engine) return;
       e.stopPropagation();
       var rows = self.dd.querySelectorAll('.ms-row');
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -917,20 +917,49 @@
   // Мобільна версія Хорошопа відкриває пошук у шторці на весь екран, і після Enter вона лишалась поверх результатів.
   // Закриваємо її рідною кнопкою «×» (з порожнім полем вона закриває шторку).
   function shown(el) { return !!(el && el.getClientRects && el.getClientRects().length); }
+  // справжнє «натискання»: частина скриптів слухає mousedown/pointerup, а не лише click
+  function press(el) {
+    var opt = { bubbles: true, cancelable: true, view: root };
+    ['pointerdown', 'mousedown', 'pointerup', 'mouseup'].forEach(function (t) {
+      try {
+        var E = t.indexOf('pointer') === 0 && root.PointerEvent ? root.PointerEvent : root.MouseEvent;
+        el.dispatchEvent(new E(t, opt));
+      } catch (e) {}
+    });
+    el.click();
+  }
+  // кнопка «×» біля поля: спершу сусіди поля праворуч, потім за назвою/класом поруч
+  function clearButton(inp) {
+    var sel = '[aria-label*="Очист"],[title*="Очист"],[aria-label*="Закри"],[aria-label*="Закры"],[class*="clear"],[class*="close"],[class*="reset"]';
+    var isBtn = function (el) {
+      return shown(el) && el.type !== 'submit' && (el.matches('button,[role=button],a,span,i,svg,div') ) &&
+        (el.matches(sel) || el.matches('button,[role=button]') || !!el.querySelector('svg'));
+    };
+    for (var el = inp.nextElementSibling; el; el = el.nextElementSibling) if (isBtn(el)) return el;
+    var box = inp.parentNode;
+    for (var k = 0; k < 4 && box && box.querySelectorAll; k++, box = box.parentNode) {
+      var list = box.querySelectorAll(sel);
+      for (var j = 0; j < list.length; j++) if (shown(list[j]) && list[j] !== inp && !list[j].contains(inp)) return list[j];
+    }
+    return null;
+  }
   Widget.prototype.closeSiteSearch = function (inp) {
     if (!inp || !shown(inp) || root.innerWidth > 1024) return;
-    var box = inp.parentNode, btn = null;
-    for (var k = 0; k < 4 && box && box.querySelector && !btn; k++, box = box.parentNode) {
-      btn = box.querySelector('[aria-label*="Очист"],[title*="Очист"],[aria-label*="Закри"],[aria-label*="Закры"],[class*="clear"],[class*="close"]');
-    }
-    if (!btn || !shown(btn)) return;
-    inp.value = '';
-    btn.click();
-    setTimeout(function () {
-      if (shown(btn) && shown(inp)) { inp.value = ''; btn.click(); }
-      var st = readHash();
-      if (st) inp.value = st.q;   // щоб при наступному відкритті пошуку було видно запит
-    }, 60);
+    var btn = clearButton(inp), self = this, tries = 0;
+    if (!btn) return;
+    (function step() {
+      if (!shown(inp) || !shown(btn) || tries >= 3) {
+        var st = readHash();
+        if (st) inp.value = st.q;   // щоб при наступному відкритті пошуку було видно запит
+        return;
+      }
+      tries++;
+      inp.value = '';
+      self.passKeys = true;
+      try { if (tries === 3) inp.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true })); else press(btn); }
+      finally { self.passKeys = false; }
+      setTimeout(step, 90);
+    })();
   };
 
   Widget.prototype.onHash = function () {
