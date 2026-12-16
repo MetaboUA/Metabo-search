@@ -19,7 +19,9 @@ jobs:
       - name: Зібрати індекс з фіда Хорошопа
         env:
           FEED_URL: ${{ secrets.FEED_URL }}
-        run: python3 build_index.py "$FEED_URL" docs/search-index.json
+        run: |
+          mkdir -p docs
+          python3 build_index.py "$FEED_URL" docs/search-index.json
       - name: Зберегти, якщо щось змінилось
         run: |
           cp metabo-search.js docs/metabo-search.js
