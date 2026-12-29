@@ -532,6 +532,18 @@
     return /^ru/i.test(l) ? 'ru' : 'uk';
   }
 
+  // Сторінка оформлення замовлення: тут розумний пошук не вмикається зовсім
+  function isCheckout() {
+    var p = (typeof location !== 'undefined' && location.pathname) || '';
+    return /\/checkout(\/|$)/i.test(p);
+  }
+  // Поле пошуку саме товарів, а не міста чи відділення пошти («Для пошуку введіть мінімум 3 символи»)
+  function isProductSearch(el, selector) {
+    if (!el || !el.matches || (selector && !el.matches(selector))) return false;
+    var ph = el.getAttribute('placeholder') || '';
+    return !/м[іи]н[іи]мум|м[іи]ст[аоу]|город|в[іi]дд[іi]лен|отделен/i.test(ph);
+  }
+
   var DEFAULTS = {
     indexUrl: '',
     inputSelector: 'input[name="q"], input[name="search"], input[type="search"], form[action*="search"] input[type="text"], input.search__input, input.search-input, input[placeholder*="пошук"], input[placeholder*="поиск"]',
@@ -730,7 +742,7 @@
     this.dd.setAttribute('role', 'listbox');
     doc.body.appendChild(this.dd);
 
-    function isOurs(el) { return el && el.matches && el.matches(self.cfg.inputSelector) && !el.closest('.ms-ov'); }
+    function isOurs(el) { return isProductSearch(el, self.cfg.inputSelector) && !el.closest('.ms-ov'); }
 
     // Перехоплюємо події поля пошуку раніше за скрипти Хорошопа, щоб їхні підказки не з'являлись
     doc.addEventListener('focusin', function (e) {
@@ -773,7 +785,8 @@
     }, true);
 
     root.addEventListener('submit', function (e) {
-      var inp = e.target.querySelector && e.target.querySelector(self.cfg.inputSelector);
+      var inp = e.target.querySelectorAll && Array.prototype.filter.call(
+        e.target.querySelectorAll(self.cfg.inputSelector), isOurs)[0];
       if (!inp || !self.engine || !self.cfg.enterOpensResults || !inp.value.trim()) return;
       e.preventDefault(); e.stopPropagation();
       self.openResults(inp.value);
@@ -1021,7 +1034,7 @@
     if (!this.view) { try { this.view = localStorage.getItem('msView'); } catch (e) {} }
     if (this.view !== 'list') this.view = 'grid';
     doc.title = this.T.title + s.q;
-    doc.querySelectorAll(this.cfg.inputSelector).forEach(function (inp) { if (!inp.closest('.ms-res')) inp.value = s.q; });
+    doc.querySelectorAll(this.cfg.inputSelector).forEach(function (inp) { if (isProductSearch(inp) && !inp.closest('.ms-res')) inp.value = s.q; });
     this.renderResults();
     if (!mounted || prevQ !== s.q) {
       root.scrollTo(0, 0);
@@ -1277,7 +1290,7 @@
   }
 
   // Автозапуск у браузері
-  if (typeof document !== 'undefined' && root.MetaboSearchConfig !== false) {
+  if (typeof document !== 'undefined' && root.MetaboSearchConfig !== false && !isCheckout()) {
     var start = function () {
       var w = new Widget(root.MetaboSearchConfig || {});
       root.MetaboSearchWidget = w;
