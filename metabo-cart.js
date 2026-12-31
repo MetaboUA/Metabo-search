@@ -1,5 +1,5 @@
 /*!
- * MetaboUA Cart Widgets v1.0
+ * MetaboUA Cart Widgets v1.0.1
  * Віджети для сайту на Хорошопі, окремо від розумного пошуку:
  *  - смужка «До безкоштовної доставки залишилось …» у кошику і плашка в кутку сторінки;
  *  - приладдя, сумісне з інструментами в кошику (за розміром, посадкою, моделлю й обертами);
@@ -325,31 +325,53 @@
       if (!ids || !ids.length) return;
       var cards = self.cardsHtml(ids, null);
       if (!cards) return;
-      var h1 = doc.querySelector('h1');
       var title = self.T.compatible;
       var sect = doc.createElement('div');
       sect.innerHTML = self.sectionHtml(title, cards, 'ms-acc--page');
       var node = sect.firstChild;
-      var theirs = null;
-      doc.querySelectorAll('.j-product-block').forEach(function (b) {
-        var t = b.querySelector('.j-product-block-title');
-        if (t && /^(Аксесуари|Аксессуары)$/i.test(t.textContent.trim())) theirs = b;
-      });
-      if (theirs) {
+      self.bind(node);
+
+      function blockBy(re) {
+        var found = null;
+        doc.querySelectorAll('.j-product-block').forEach(function (b) {
+          var t = b.querySelector('.j-product-block-title');
+          if (t && re.test(t.textContent.trim())) found = b;
+        });
+        return found;
+      }
+      // блок «Аксесуари» Хорошопа: замінюємо його вміст нашим
+      function intoTheirs() {
+        var theirs = blockBy(/^(Аксесуари|Аксессуары|Сумісне приладдя|Совместимые принадлежности)$/i);
+        if (!theirs) return false;
+        var body = theirs.querySelector('[data-view-block]') || theirs;
+        if (body.contains(node) && body.children.length === 1) return true;
         var t = theirs.querySelector('.j-product-block-title');
         if (t) t.textContent = title;
-        node.querySelector('.ms-acc-h').remove();
-        var body = theirs.querySelector('[data-view-block]') || theirs;
+        var h = node.querySelector('.ms-acc-h'); if (h) h.remove();
         body.innerHTML = '';
         body.appendChild(node);
-      } else {
-        var blocks = doc.querySelectorAll('.j-product-block');
-        var after = blocks.length ? blocks[blocks.length - 1] : (doc.querySelector('.product-features') || (h1 && h1.parentNode));
-        if (!after) return;
-        after.parentNode.insertBefore(node, after.nextSibling);
+        return true;
       }
-      self.bind(node);
-      void h1;
+      if (!intoTheirs()) {
+        // поки блоку Хорошопа немає (на частині сторінок він підвантажується пізніше) — ставимо свій
+        // перед «Переглянуті товари» або після останнього блоку товару
+        var viewed = blockBy(/^(Переглянуті товари|Просмотренные товары)$/i);
+        var blocks = doc.querySelectorAll('.j-product-block');
+        var anchor = viewed || (blocks.length ? blocks[blocks.length - 1] : doc.querySelector('.product-features'));
+        if (anchor && viewed) anchor.parentNode.insertBefore(node, anchor);
+        else if (anchor) anchor.parentNode.insertBefore(node, anchor.nextSibling);
+      }
+      // ще 20 секунд стежимо: щойно Хорошоп домалює «Аксесуари» (або перемалює їх) — переносимо наш блок туди
+      if (root.MutationObserver) {
+        var busy = false;
+        var mo = new MutationObserver(function () {
+          if (busy) return;
+          busy = true;
+          try { intoTheirs(); } finally { busy = false; }
+        });
+        mo.observe(doc.body, { childList: true, subtree: true });
+        setTimeout(function () { mo.disconnect(); }, 20000);
+      }
     }).catch(function () {});
   };
 
